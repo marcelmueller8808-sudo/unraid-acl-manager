@@ -1,0 +1,6 @@
+           |-----handy-ruler------------------------------------------------------|
+acl.manager: ACL Manager for Unraid
+acl.manager:
+acl.manager: Web interface to view and edit POSIX ACLs of Unraid user shares
+acl.manager: on all array disks and pools, with saved rules, groups and backups.
+acl.manager:

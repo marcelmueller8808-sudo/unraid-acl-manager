@@ -1,0 +1,97 @@
+Menu="Utilities"
+Title="ACL Manager"
+Icon="lock"
+Tag="lock"
+Markdown="false"
+---
+<?php
+/* ACL Manager for Unraid - main page */
+?>
+<link type="text/css" rel="stylesheet" href="<?autov('/plugins/acl.manager/css/aclm.css')?>">
+
+<div id="aclm">
+  <nav class="aclm-tabs">
+    <button type="button" data-tab="perm" class="active"><i class="fa fa-folder-open"></i> Permissions</button>
+    <button type="button" data-tab="rules"><i class="fa fa-list"></i> Rules</button>
+    <button type="button" data-tab="groups"><i class="fa fa-users"></i> Groups</button>
+    <button type="button" data-tab="backups"><i class="fa fa-archive"></i> Backups</button>
+    <button type="button" data-tab="jobs"><i class="fa fa-tasks"></i> Jobs</button>
+    <button type="button" data-tab="settings"><i class="fa fa-cog"></i> Settings &amp; Status</button>
+  </nav>
+
+  <div id="aclm-job" class="aclm-box aclm-jobbox" hidden></div>
+
+  <section data-panel="perm">
+    <div class="aclm-split">
+      <div class="aclm-left aclm-box">
+        <form class="aclm-pathbar" id="aclm-pathform">
+          <input type="text" id="aclm-path" placeholder="/mnt/user/share/folder" spellcheck="false">
+          <button type="submit">Open</button>
+        </form>
+        <ul id="aclm-tree" class="aclm-tree"></ul>
+      </div>
+      <div class="aclm-right aclm-box" id="aclm-editor">
+        <p class="aclm-muted">Select a share or folder on the left.</p>
+      </div>
+    </div>
+  </section>
+
+  <section data-panel="rules" hidden>
+    <div class="aclm-box">
+      <p class="aclm-muted">Rules are saved ACL definitions that can be re-applied at any time &ndash; automatically on array start or on a schedule (see Settings).
+        This keeps permissions consistent when new folders are created on other disks, after the mover ran or after &quot;New Permissions&quot; was used.</p>
+      <div id="aclm-rules"></div>
+      <p><button type="button" id="aclm-rules-apply">Apply all enabled rules now</button></p>
+    </div>
+  </section>
+
+  <section data-panel="groups" hidden>
+    <div class="aclm-box">
+      <p class="aclm-muted">Unraid has no group management. Groups created here are stored on the flash drive and recreated with the same GID on every boot.
+        Users have to reconnect (SMB) before new group memberships take effect.</p>
+      <div id="aclm-groups"></div>
+      <h4>New group</h4>
+      <form id="aclm-newgroup" class="aclm-inline">
+        <input type="text" name="name" placeholder="group name" pattern="[a-z_][a-z0-9_\-]{0,31}" required>
+        <button type="submit">Create</button>
+      </form>
+    </div>
+  </section>
+
+  <section data-panel="backups" hidden>
+    <div class="aclm-box">
+      <p class="aclm-muted">Backups contain the complete ACLs, owners and groups of a folder tree (<code>getfacl -R</code>) for every disk/pool it lives on.
+        Create one from the Permissions tab. Directory: <code id="aclm-bkdir"></code></p>
+      <div id="aclm-backups"></div>
+    </div>
+  </section>
+
+  <section data-panel="jobs" hidden>
+    <div class="aclm-box"><div id="aclm-jobs"></div></div>
+  </section>
+
+  <section data-panel="settings" hidden>
+    <div class="aclm-box">
+      <h4>Status</h4>
+      <div id="aclm-status"></div>
+      <h4>Settings</h4>
+      <form id="aclm-settings" class="aclm-form">
+        <label>Apply enabled rules when the array starts
+          <select name="APPLY_ON_START"><option value="no">No</option><option value="yes">Yes</option></select></label>
+        <label>Apply enabled rules on schedule (cron, empty = off)
+          <input type="text" name="CRON" placeholder="e.g. 30 3 * * *"></label>
+        <label>Backup before recursive changes (default)
+          <select name="BACKUP_BEFORE_RECURSIVE"><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label>Backup directory
+          <input type="text" name="BACKUP_DIR"></label>
+        <label>Keep automatic backups
+          <input type="number" name="BACKUP_KEEP" min="1" max="1000"></label>
+        <label>Show system users and groups
+          <select name="SHOW_SYSTEM"><option value="no">No</option><option value="yes">Yes</option></select></label>
+        <div><button type="submit">Save</button></div>
+      </form>
+    </div>
+  </section>
+</div>
+
+<script src="<?autov('/plugins/acl.manager/js/aclm.js')?>"></script>

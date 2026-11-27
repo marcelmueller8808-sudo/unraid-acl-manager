@@ -1,0 +1,40 @@
+#!/usr/bin/php
+<?php
+/* ACL Manager for Unraid - command line helper */
+require_once '/usr/local/emhttp/plugins/acl.manager/include/lib.php';
+
+$cmd = $argv[1] ?? '';
+try {
+  switch ($cmd) {
+    case 'run-job':
+      exit(aclm_job_run($argv[2] ?? ''));
+
+    case 'apply-rules':
+      // --on-start: only if "apply on array start" is enabled
+      if (in_array('--on-start', $argv, true) && aclm_cfg()['APPLY_ON_START'] !== 'yes') exit(0);
+      $steps = aclm_rules_steps();
+      if (!$steps) { echo "No enabled rules.\n"; exit(0); }
+      $id = aclm_job_start('Re-apply ACL rules', $steps);
+      echo "Started job $id (log: " . ACLM_JOBDIR . "/$id.log)\n";
+      exit(0);
+
+    case 'restore-groups':
+      foreach (aclm_groups_restore() as $m) { echo "$m\n"; syslog(LOG_INFO, "acl.manager: $m"); }
+      exit(0);
+
+    case 'update-cron':
+      aclm_update_cron();
+      exit(0);
+
+    case 'show':
+      echo json_encode(aclm_read($argv[2] ?? ''), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+      exit(0);
+
+    default:
+      fwrite(STDERR, "usage: aclm apply-rules [--on-start] | restore-groups | update-cron | show <path> | run-job <id>\n");
+      exit(2);
+  }
+} catch (AclmError $e) {
+  fwrite(STDERR, 'error: ' . $e->getMessage() . "\n");
+  exit(1);
+}

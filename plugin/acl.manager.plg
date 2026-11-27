@@ -1,0 +1,67 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "acl.manager">
+<!ENTITY author    "YOUR_GITHUB_USER">
+<!ENTITY version   "2026.11.27a">
+<!ENTITY md5       "5c2556b7bd6e9396775bf4ce1834e685">
+<!ENTITY launch    "Settings/ACLManager">
+<!ENTITY gitURL    "https://raw.githubusercontent.com/&author;/unraid-acl-manager/main">
+<!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
+<!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
+<!ENTITY cfgdir    "/boot/config/plugins/&name;">
+]>
+
+<PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="6.12.0" icon="lock">
+
+<CHANGES>
+###2026.11.27a
+- Update
+###2026.11.27
+- Initial release: ACL editor for user shares (all disks and pools), recursive apply, rules, groups, backups, access test
+</CHANGES>
+
+<!-- remove packages of older versions -->
+<FILE Run="/bin/bash">
+<INLINE>
+for f in &cfgdir;/&name;-*.txz; do
+  [ -e "$f" ] &amp;&amp; [ "$f" != "&cfgdir;/&name;-&version;.txz" ] &amp;&amp; rm -f "$f"
+done
+true
+</INLINE>
+</FILE>
+
+<FILE Name="&cfgdir;/&name;-&version;.txz" Run="upgradepkg --install-new">
+<URL>&gitURL;/archive/&name;-&version;.txz</URL>
+<MD5>&md5;</MD5>
+</FILE>
+
+<FILE Run="/bin/bash">
+<INLINE>
+mkdir -p &cfgdir;/backups
+chmod 755 &plugdir;/scripts/aclm &plugdir;/event/* 2>/dev/null
+if ! command -v setfacl >/dev/null || ! command -v getfacl >/dev/null; then
+  echo "WARNING: getfacl/setfacl not found - ACL Manager cannot work on this system."
+fi
+&plugdir;/scripts/aclm restore-groups
+&plugdir;/scripts/aclm update-cron
+echo ""
+echo "----------------------------------------------------"
+echo " ACL Manager &version; installed"
+echo " Settings -> Utilities -> ACL Manager"
+echo "----------------------------------------------------"
+</INLINE>
+</FILE>
+
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+rm -f &cfgdir;/&name;.cron
+[ -x /usr/local/sbin/update_cron ] &amp;&amp; /usr/local/sbin/update_cron
+removepkg &name;
+rm -rf &plugdir; /tmp/&name;
+rm -f &cfgdir;/&name;-*.txz
+echo "ACL Manager removed. Settings, rules, groups and backups are kept in &cfgdir;."
+echo "ACLs on your disks are NOT changed."
+</INLINE>
+</FILE>
+
+</PLUGIN>

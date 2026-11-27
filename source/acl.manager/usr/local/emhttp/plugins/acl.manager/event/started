@@ -1,0 +1,3 @@
+#!/bin/bash
+# Array started: re-apply saved ACL rules if enabled in the settings
+/usr/local/emhttp/plugins/acl.manager/scripts/aclm apply-rules --on-start >/dev/null 2>&1 &

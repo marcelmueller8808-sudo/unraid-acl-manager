@@ -1,0 +1,75 @@
+/* ACL Manager for Unraid - styles (theme neutral: works with white, black, azure and gray themes) */
+#aclm { --aclm-line: rgba(128, 128, 128, .3); --aclm-soft: rgba(128, 128, 128, .08); --aclm-accent: #e68a00; --aclm-ok: #3c9a3c; --aclm-err: #d33; position: relative; }
+#aclm [hidden] { display: none !important; }
+#aclm .aclm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--aclm-line); }
+#aclm .aclm-tabs button { margin: 0; border-radius: 4px 4px 0 0; opacity: .7; }
+#aclm .aclm-tabs button.active { opacity: 1; box-shadow: inset 0 -3px 0 var(--aclm-accent); }
+#aclm .aclm-box { border: 1px solid var(--aclm-line); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
+#aclm .aclm-split { display: flex; gap: 12px; align-items: flex-start; }
+#aclm .aclm-left { flex: 0 0 300px; max-height: 75vh; overflow: auto; }
+#aclm .aclm-right { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 900px) { #aclm .aclm-split { flex-direction: column; } #aclm .aclm-left { flex-basis: auto; width: 100%; box-sizing: border-box; max-height: 40vh; } }
+
+#aclm .aclm-pathbar { display: flex; gap: 4px; margin-bottom: 8px; }
+#aclm .aclm-pathbar input { flex: 1; min-width: 0; margin: 0; }
+#aclm .aclm-pathbar button { margin: 0; }
+
+#aclm .aclm-tree, #aclm .aclm-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+#aclm .aclm-tree { padding-left: 0; }
+#aclm .aclm-tree li { white-space: nowrap; line-height: 1.9; }
+#aclm .aclm-tree .tg { display: inline-block; width: 16px; text-align: center; cursor: pointer; }
+#aclm .aclm-tree .nm { cursor: pointer; padding: 1px 5px; border-radius: 3px; }
+#aclm .aclm-tree .nm:hover { background: var(--aclm-soft); }
+#aclm .aclm-tree li.sel > .nm { background: var(--aclm-accent); color: #fff; }
+
+#aclm .aclm-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#aclm .aclm-head h3 { margin: 0; word-break: break-all; }
+#aclm h4 { margin: 16px 0 6px; }
+#aclm .aclm-targets { margin: 8px 0; }
+#aclm .aclm-chip { display: inline-block; padding: 0 8px; border-radius: 10px; background: var(--aclm-soft); border: 1px solid var(--aclm-line); font-size: .9em; }
+#aclm .aclm-chip.warn { border-color: var(--aclm-accent); color: var(--aclm-accent); }
+#aclm .aclm-badge { padding: 2px 8px; border-radius: 4px; background: var(--aclm-accent); color: #fff; font-size: .85em; }
+#aclm .aclm-own label { margin-right: 16px; }
+
+#aclm .aclm-table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+#aclm .aclm-table th, #aclm .aclm-table td { padding: 4px 8px; border-bottom: 1px solid var(--aclm-line); text-align: left; vertical-align: middle; }
+#aclm .aclm-table th { font-weight: 600; }
+#aclm .aclm-table .c { text-align: center; }
+#aclm .aclm-table input[type=checkbox] { margin: 0; }
+#aclm .aclm-table code, #aclm code { font-family: monospace; }
+#aclm .aclm-nowrap { white-space: nowrap; }
+#aclm .aclm-nowrap a, #aclm .aclm-del { margin: 0 4px; }
+
+#aclm .aclm-add { margin: 6px 0; padding: 6px 8px; background: var(--aclm-soft); border-radius: 4px; }
+#aclm .aclm-add select, #aclm .aclm-add button { margin: 0 4px 0 0; }
+#aclm .aclm-add label { margin-right: 6px; }
+
+#aclm .aclm-opts { margin: 14px 0 8px; padding: 8px 10px; border-left: 3px solid var(--aclm-accent); background: var(--aclm-soft); }
+#aclm .aclm-recopts { margin: 6px 0 0 22px; }
+#aclm .aclm-recopts label { display: block; margin: 4px 0; }
+#aclm .aclm-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+#aclm .aclm-actions button { margin: 0; }
+#aclm .aclm-danger { color: var(--aclm-err) !important; }
+#aclm .aclm-check { margin-top: 18px; border-top: 1px solid var(--aclm-line); }
+
+#aclm .aclm-muted { opacity: .65; }
+#aclm .aclm-ok { color: var(--aclm-ok); }
+#aclm .aclm-err { color: var(--aclm-err); }
+#aclm .aclm-warn { color: var(--aclm-accent); }
+#aclm .aclm-warnbox { padding: 6px 10px; border: 1px solid var(--aclm-accent); border-radius: 4px; }
+#aclm .aclm-checklist { list-style: none; padding: 0; margin: 6px 0; }
+#aclm .aclm-checklist li { margin: 2px 0; }
+#aclm .aclm-members label { margin-right: 10px; white-space: nowrap; }
+#aclm .aclm-inline input, #aclm .aclm-inline button { margin: 0 4px 0 0; }
+
+#aclm .aclm-form label { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 640px; margin: 6px 0; }
+#aclm .aclm-form input, #aclm .aclm-form select { margin: 0; width: 260px; }
+
+#aclm .aclm-jobbox { border-color: var(--aclm-accent); }
+#aclm .aclm-jobhead a { float: right; }
+#aclm .aclm-progress { height: 6px; background: var(--aclm-soft); border-radius: 3px; margin: 6px 0; overflow: hidden; }
+#aclm .aclm-progress div { height: 100%; background: var(--aclm-accent); transition: width .3s; }
+#aclm .aclm-log { max-height: 300px; overflow: auto; font-size: .85em; white-space: pre-wrap; word-break: break-all; margin: 4px 0 0; }
+
+#aclm .aclm-toast { position: fixed; right: 20px; bottom: 20px; z-index: 10000; max-width: 480px; padding: 10px 14px; border-radius: 4px; color: #fff; background: var(--aclm-ok); white-space: pre-wrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); }
+#aclm .aclm-toast.err { background: var(--aclm-err); }
