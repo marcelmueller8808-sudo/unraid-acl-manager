@@ -70,7 +70,3 @@ The plugin manager does not download anything if a `.txz` with a matching MD5 is
 - **SMB:** Samba evaluates POSIX ACLs automatically. New group memberships only take effect after the client reconnects.
 - Uninstalling the plugin does **not** change any ACLs on the disks.
 # unraid-acl-manager
-# unraid-acl-manager
-# unraid-acl-manager
-# unraid-acl-manager
-# unraid-acl-manager
