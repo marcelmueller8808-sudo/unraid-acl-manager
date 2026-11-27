@@ -72,3 +72,4 @@ The plugin manager does not download anything if a `.txz` with a matching MD5 is
 # unraid-acl-manager
 # unraid-acl-manager
 # unraid-acl-manager
+# unraid-acl-manager
