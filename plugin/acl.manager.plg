@@ -1,9 +1,9 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "acl.manager">
-<!ENTITY author    "YOUR_GITHUB_USER">
-<!ENTITY version   "2026.11.27a">
-<!ENTITY md5       "5c2556b7bd6e9396775bf4ce1834e685">
+<!ENTITY author    "marcelmueller8808-sudo">
+<!ENTITY version   "2026.11.28a">
+<!ENTITY md5       "52450f222c6a08a6b7e7b18f2b61b378">
 <!ENTITY launch    "Settings/ACLManager">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/&author;/unraid-acl-manager/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
@@ -14,7 +14,10 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="6.12.0" icon="lock">
 
 <CHANGES>
-###2026.11.27a
+###2026.11.28a
+- Access test now also checks directly on each disk/pool and warns when shfs (/mnt/user) ignores ACLs
+- Editor warns when a share is not exclusive (ACLs not enforced for SMB/NFS)
+###2026.11.28
 - Update
 ###2026.11.27
 - Initial release: ACL editor for user shares (all disks and pools), recursive apply, rules, groups, backups, access test

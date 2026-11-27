@@ -213,6 +213,13 @@
         '</b>. Click <i>Apply</i> to write the shown ACL to all locations.</p>';
     }
 
+    if (!d.exclusive) {
+      h += '<div class="aclm-warnbox"><i class="fa fa-exclamation-triangle"></i> <b>ACLs are not enforced for this share over SMB/NFS.</b> ' +
+        'The share <b>' + esc(d.share) + '</b> is served by shfs (<code>/mnt/user</code>, FUSE), which only checks the normal owner/group/other bits. ' +
+        'ACLs only take effect on the disk paths (e.g. <code>' + esc(d.targets[0].path) + '</code>).<br>' +
+        'Fix: make it an <b>exclusive share</b> &ndash; Settings &rarr; Global Share Settings &rarr; <i>Permit exclusive shares: Yes</i>, ' +
+        'and set the share to a single pool as primary storage with no secondary storage (all data must be on that pool). Then restart the array.</div>';
+    }
     h += '<div class="aclm-own"><label>Owner <select id="aclm-owner">' + nameOptions(userList(), e.owner) + '</select></label> ' +
       '<label>Group <select id="aclm-group">' + nameOptions(groupList(), e.group) + '</select></label></div>';
 
@@ -243,7 +250,7 @@
       '<button type="button" id="aclm-backup"><i class="fa fa-archive"></i> Backup</button>' +
       '<button type="button" id="aclm-strip" class="aclm-danger"><i class="fa fa-eraser"></i> Remove all ACLs</button></div>';
 
-    h += '<div class="aclm-check"><h4>Test access</h4><p class="aclm-muted">Lists, enters and writes a temporary file in this folder as the selected user via /mnt/user.</p>' +
+    h += '<div class="aclm-check"><h4>Test access</h4><p class="aclm-muted">Lists, enters and writes a temporary file in this folder as the selected user &ndash; via the share (/mnt/user) and directly on each disk/pool.</p>' +
       '<select id="aclm-check-user">' + nameOptions(userList().filter((u) => u.name !== 'root'), '') + '</select> ' +
       '<button type="button" id="aclm-check-btn">Test</button><div id="aclm-check-res"></div></div>';
 
@@ -365,9 +372,20 @@
       $('#aclm-check-res').html('<i class="fa fa-spinner fa-spin"></i>');
       api('check', { path: S.data.path, user }).then((r) => {
         const c = r.check;
-        const row = (k, label) => '<li class="' + (c.results[k].ok ? 'aclm-ok' : 'aclm-err') + '"><i class="fa fa-' + (c.results[k].ok ? 'check' : 'times') + '"></i> ' +
-          label + (c.results[k].msg ? ' <small>' + esc(c.results[k].msg) + '</small>' : '') + '</li>';
-        $('#aclm-check-res').html('<p><code>' + esc(c.id) + '</code></p><ul class="aclm-checklist">' + row('list', 'List contents') + row('enter', 'Enter folder') + row('write', 'Create files') + '</ul>');
+        const row = (res, k, label) => '<li class="' + (res[k].ok ? 'aclm-ok' : 'aclm-err') + '"><i class="fa fa-' + (res[k].ok ? 'check' : 'times') + '"></i> ' +
+          label + (res[k].msg ? ' <small>' + esc(res[k].msg) + '</small>' : '') + '</li>';
+        const sig = (res) => ['list', 'enter', 'write'].map((k) => res[k].ok).join();
+        let h = '<p><code>' + esc(c.id) + '</code></p><div class="aclm-checkruns">';
+        c.runs.forEach((run, i) => {
+          h += '<div><b>' + (i === 0 ? 'Via share' : 'On disk') + '</b> <code>' + esc(run.path) + '</code><ul class="aclm-checklist">' +
+            row(run.results, 'list', 'List contents') + row(run.results, 'enter', 'Enter folder') + row(run.results, 'write', 'Create files') + '</ul></div>';
+        });
+        h += '</div>';
+        if (c.runs.length > 1 && c.runs.slice(1).some((run) => sig(run.results) !== sig(c.runs[0].results))) {
+          h += '<p class="aclm-warnbox"><i class="fa fa-exclamation-triangle"></i> Access via <code>/mnt/user</code> differs from the disk. ' +
+            'shfs ignores ACLs &ndash; SMB/NFS clients get the result shown under &quot;Via share&quot;.' + (c.exclusive ? '' : ' Make this an exclusive share to enforce ACLs.') + '</p>';
+        }
+        $('#aclm-check-res').html(h);
       }).catch((e) => { $('#aclm-check-res').empty(); fail(e); });
     });
   }

@@ -64,6 +64,7 @@ The plugin manager does not download anything if a `.txz` with a matching MD5 is
 
 ## Things to know
 
+- **Important: ACLs are only enforced for SMB/NFS on exclusive shares.** Normal shares go through shfs (`/mnt/user`, FUSE), which only checks owner/group/other mode bits and ignores ACLs. To fix this, enable Settings → Global Share Settings → *Permit exclusive shares*, put the share on a single pool as primary storage with no secondary storage, and restart the array. The editor shows a warning for non-exclusive shares, and the access test compares access through the share with access directly on the disk.
 - **ZFS pools** need `acltype=posixacl` (ideally together with `xattr=sa`). The status page shows the matching command.
 - **New Permissions / Docker Safe New Perms** change the mode bits, and with them the ACL mask. Afterwards, re-apply your rules.
 - **Mover and new disks:** if shfs creates a folder on another disk, that folder only gets the default ACL of its parent folder on the same disk. Rules plus "Apply on array start" or a cron schedule keep everything consistent.

@@ -73,3 +73,5 @@
 
 #aclm .aclm-toast { position: fixed; right: 20px; bottom: 20px; z-index: 10000; max-width: 480px; padding: 10px 14px; border-radius: 4px; color: #fff; background: var(--aclm-ok); white-space: pre-wrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); }
 #aclm .aclm-toast.err { background: var(--aclm-err); }
+#aclm .aclm-checkruns { display: flex; flex-wrap: wrap; gap: 24px; }
+#aclm .aclm-warnbox { margin: 8px 0; }

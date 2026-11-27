@@ -279,7 +279,7 @@ function aclm_read(string $path): array {
     $list[] = ['path' => $t, 'branch' => explode('/', $t)[2], 'same' => $same, 'acl' => $acl];
   }
   return ['path' => $n['logical'], 'share' => $n['share'], 'targets' => $list,
-    'acl' => $list[0]['acl'], 'consistent' => $consistent];
+    'acl' => $list[0]['acl'], 'consistent' => $consistent, 'exclusive' => aclm_share_exclusive($n['share'])];
 }
 
 /* ----------------------------------------------------------- writing ACL */
@@ -602,19 +602,32 @@ function aclm_check_access(string $path, string $user): array {
   if (aclm_have('setpriv')) $as = ['setpriv', '--reuid=' . $user, '--regid=' . $gid, '--init-groups', '--'];
   elseif (aclm_have('runuser')) $as = ['runuser', '-u', $user, '--'];
   else throw new AclmError('Neither setpriv nor runuser is available');
-  $p = $n['logical'];
-  $tests = [
-    'list'  => array_merge($as, ['sh', '-c', 'ls -1 -- "$1" >/dev/null', 'sh', $p]),
-    'enter' => array_merge($as, ['sh', '-c', 'cd -- "$1"', 'sh', $p]),
-    'write' => array_merge($as, ['sh', '-c', 'f="$1/.aclm-test.$$" && : > "$f" && rm -f -- "$f"', 'sh', $p]),
-  ];
-  $res = [];
-  foreach ($tests as $k => $argv) {
-    [$rc, $out] = aclm_run(aclm_sh($argv));
-    $res[$k] = ['ok' => $rc === 0, 'msg' => $rc === 0 ? '' : $out];
+  $paths = array_merge([$n['logical']], aclm_resolve($n));
+  $runs = [];
+  foreach ($paths as $p) {
+    $tests = [
+      'list'  => array_merge($as, ['sh', '-c', 'ls -1 -- "$1" >/dev/null', 'sh', $p]),
+      'enter' => array_merge($as, ['sh', '-c', 'cd -- "$1"', 'sh', $p]),
+      'write' => array_merge($as, ['sh', '-c', 'f="$1/.aclm-test.$$" && : > "$f" && rm -f -- "$f"', 'sh', $p]),
+    ];
+    $res = [];
+    foreach ($tests as $k => $argv) {
+      [$rc, $out] = aclm_run(aclm_sh($argv));
+      $res[$k] = ['ok' => $rc === 0, 'msg' => $rc === 0 ? '' : $out];
+    }
+    $runs[] = ['path' => $p, 'results' => $res];
   }
   [, $id] = aclm_run(aclm_sh(['id', '--', $user]));
-  return ['path' => $p, 'user' => $user, 'id' => $id, 'results' => $res];
+  return ['path' => $n['logical'], 'user' => $user, 'id' => $id, 'runs' => $runs, 'exclusive' => aclm_share_exclusive($n['share'])];
+}
+
+/**
+ * Exclusive shares (Unraid 6.12+) are bind mounts of a pool directory, so the kernel
+ * enforces ACLs on /mnt/user/<share>. All other shares go through shfs (FUSE), which
+ * only checks the classic mode bits - ACLs are ignored for SMB/NFS access.
+ */
+function aclm_share_exclusive(string $share): bool {
+  return aclm_is_mountpoint(ACLM_USERROOT . "/$share");
 }
 
 /* ------------------------------------------------------- managed groups */
