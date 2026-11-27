@@ -71,3 +71,4 @@ The plugin manager does not download anything if a `.txz` with a matching MD5 is
 - Uninstalling the plugin does **not** change any ACLs on the disks.
 # unraid-acl-manager
 # unraid-acl-manager
+# unraid-acl-manager
