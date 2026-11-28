@@ -9,6 +9,9 @@
     edit: null,      // working copy
     ruleId: null,    // rule being edited (if loaded from Rules tab)
     jobId: null, jobTimer: null,
+    sel: new Set(),  // selected folders (multi-select)
+    lastCk: null,    // last ticked tree item (for shift ranges)
+    bulk: null,      // bulk editor state
   };
 
   /* ------------------------------------------------------------ helpers */
@@ -74,6 +77,7 @@
 
   function treeNode(name, path) {
     return '<li data-path="' + esc(path) + '"><span class="tg" title="Expand"><i class="fa fa-caret-right"></i></span>' +
+      '<input type="checkbox" class="ck" title="Select (Shift = range)"' + (S.sel.has(path) ? ' checked' : '') + '>' +
       '<span class="nm"><i class="fa fa-folder"></i> ' + esc(name) + '</span><ul hidden></ul></li>';
   }
 
@@ -89,14 +93,215 @@
     $i.attr('class', 'fa fa-spinner fa-spin');
     api('tree', { path: $li.data('path') }).then((r) => {
       const base = $li.data('path');
-      $ul.html(r.dirs.map((d) => treeNode(d, base + '/' + d)).join('')).removeAttr('hidden');
+      $ul.html((r.dirs.length > 1 ? '<li class="aclm-selall"><label><input type="checkbox" class="ckall"> select all ' + r.dirs.length + ' folders</label></li>' : '') +
+        r.dirs.map((d) => treeNode(d, base + '/' + d)).join('')).removeAttr('hidden');
       $i.attr('class', r.dirs.length ? 'fa fa-caret-down' : 'fa fa-minus aclm-muted');
     }).catch((e) => { $i.attr('class', 'fa fa-caret-right'); fail(e); });
   }
 
+  /* ------------------------------------------------------- multi-select */
+
+  function setSel($li, on) {
+    const p = $li.data('path');
+    if (on) S.sel.add(p); else S.sel.delete(p);
+    $li.children('.ck').prop('checked', on);
+  }
+
+  function updateSelBar() {
+    const n = S.sel.size;
+    $('#aclm-tree li.aclm-selall').each(function () {
+      const $items = $(this).parent().children('li[data-path]');
+      const all = $items.length && $items.toArray().every((li) => S.sel.has($(li).data('path')));
+      $(this).find('.ckall').prop('checked', all);
+    });
+    if (!n) { $('#aclm-selbar').attr('hidden', true).empty(); return; }
+    $('#aclm-selbar').removeAttr('hidden').html('<b>' + n + '</b> folder' + (n > 1 ? 's' : '') + ' selected ' +
+      '<button type="button" id="aclm-sel-edit"><i class="fa fa-pencil"></i> Edit selected</button>' +
+      '<button type="button" id="aclm-sel-clear">Clear</button>');
+    if (S.bulk) { S.bulk.paths = Array.from(S.sel); renderBulk(); }
+  }
+
+  function clearSel() {
+    S.sel.clear();
+    $('#aclm-tree .ck').prop('checked', false);
+    updateSelBar();
+  }
+
+  function bindTreeSelection() {
+    $('#aclm-tree').on('click', '.ck', function (ev) {
+      const $li = $(this).closest('li');
+      const on = this.checked;
+      if (ev.shiftKey && S.lastCk && S.lastCk.parent()[0] === $li.parent()[0]) {
+        const $sibs = $li.parent().children('li[data-path]');
+        let a = $sibs.index(S.lastCk), b = $sibs.index($li);
+        if (a > b) [a, b] = [b, a];
+        $sibs.slice(a, b + 1).each(function () { setSel($(this), on); });
+      } else {
+        setSel($li, on);
+      }
+      S.lastCk = $li;
+      updateSelBar();
+    });
+    $('#aclm-tree').on('click', '.ckall', function () {
+      const on = this.checked;
+      $(this).closest('ul').children('li[data-path]').each(function () { setSel($(this), on); });
+      updateSelBar();
+    });
+    $('#aclm-selbar').on('click', '#aclm-sel-edit', openBulk);
+    $('#aclm-selbar').on('click', '#aclm-sel-clear', () => { clearSel(); if (S.bulk) { S.bulk = null; $('#aclm-editor').html('<p class="aclm-muted">Select a share or folder on the left.</p>'); } });
+  }
+
+  /* -------------------------------------------------------- bulk editor */
+
+  const bulkTypes = { user: 'User', group: 'Group', owner: 'Owner', owninggroup: 'Owning group', other: 'Everyone else' };
+
+  function openBulk() {
+    $('#aclm-tree li').removeClass('sel');
+    S.data = null;
+    S.ruleId = null;
+    S.bulk = S.bulk || { entries: [], remove: [], owner: '', group: '', recursive: false, traverse: true,
+      backup: S.cfg.BACKUP_BEFORE_RECURSIVE !== 'no' };
+    S.bulk.paths = Array.from(S.sel);
+    renderBulk();
+  }
+
+  function bulkEntryKey(e) { return e.type + ':' + (e.name || ''); }
+
+  function renderBulk() {
+    const b = S.bulk;
+    if (!b.paths.length) { S.bulk = null; $('#aclm-editor').html('<p class="aclm-muted">Select a share or folder on the left.</p>'); return; }
+    let h = '<div class="aclm-head"><h3><i class="fa fa-clone"></i> ' + b.paths.length + ' folder' + (b.paths.length > 1 ? 's' : '') + ' selected</h3></div>';
+    h += '<details class="aclm-bulkpaths"><summary>Show folders</summary><ul>' +
+      b.paths.map((p) => '<li><code>' + esc(p) + '</code> <a href="#" class="aclm-b-unsel" data-path="' + esc(p) + '" title="Remove from selection"><i class="fa fa-times"></i></a></li>').join('') + '</ul></details>';
+    h += '<p class="aclm-muted">Changes are <b>merged</b> into every selected folder: entries you do not list here stay as they are.</p>';
+
+    h += '<div class="aclm-own"><label>Owner <select id="aclm-b-owner">' + nameOptions(userList(), b.owner, '(unchanged)') + '</select></label> ' +
+      '<label>Group <select id="aclm-b-group">' + nameOptions(groupList(), b.group, '(unchanged)') + '</select></label></div>';
+
+    h += '<h4>Add or change entries</h4>';
+    if (b.entries.length) {
+      h += '<table class="aclm-table"><thead><tr><th>Type</th><th>Name</th><th class="c">Read</th><th class="c">Write</th><th class="c">Execute / Enter</th>' +
+        '<th class="c" title="Also set as default ACL, so new files and folders inherit it">Inherit</th><th></th></tr></thead><tbody>';
+      b.entries.forEach((e, i) => {
+        h += '<tr data-i="' + i + '"><td>' + esc(bulkTypes[e.type]) + '</td><td>' + esc(e.name || '') + '</td>';
+        for (let k = 0; k < 3; k++) h += '<td class="c"><input type="checkbox" class="aclm-b-bit" data-bit="' + k + '"' + (e.perms[k] !== '-' ? ' checked' : '') + '></td>';
+        h += '<td class="c"><input type="checkbox" class="aclm-b-inh"' + (e.inherit ? ' checked' : '') + '></td>' +
+          '<td class="c"><a href="#" class="aclm-b-del" title="Remove"><i class="fa fa-trash"></i></a></td></tr>';
+      });
+      h += '</tbody></table>';
+    } else {
+      h += '<p class="aclm-muted">No entries yet.</p>';
+    }
+    h += '<div class="aclm-add"><select id="aclm-b-type">' + Object.keys(bulkTypes).map((t) => '<option value="' + t + '">' + bulkTypes[t] + '</option>').join('') + '</select> ' +
+      '<select id="aclm-b-name">' + nameOptions(userList(), '') + '</select> ' +
+      '<label><input type="checkbox" id="aclm-b-r" checked> R</label> <label><input type="checkbox" id="aclm-b-w"> W</label> ' +
+      '<label><input type="checkbox" id="aclm-b-x" checked> X</label> <label><input type="checkbox" id="aclm-b-i" checked> inherit</label> ' +
+      '<button type="button" id="aclm-b-add"><i class="fa fa-plus"></i> Add</button></div>';
+
+    h += '<h4>Remove entries</h4>';
+    h += b.remove.length ? '<ul class="aclm-checklist">' + b.remove.map((r, i) => '<li><i class="fa fa-' + (r.tag === 'user' ? 'user' : 'users') + '"></i> ' + esc(r.qualifier) +
+      ' <small class="aclm-muted">(access and default)</small> <a href="#" class="aclm-b-rdel" data-i="' + i + '" title="Keep"><i class="fa fa-times"></i></a></li>').join('') + '</ul>'
+      : '<p class="aclm-muted">Nothing will be removed.</p>';
+    h += '<div class="aclm-add"><select id="aclm-b-rtype"><option value="user">User</option><option value="group">Group</option></select> ' +
+      '<select id="aclm-b-rname">' + nameOptions(userList(), '') + '</select> <button type="button" id="aclm-b-radd"><i class="fa fa-minus"></i> Remove this entry</button></div>';
+
+    h += '<div class="aclm-opts">' +
+      '<label><input type="checkbox" id="aclm-b-trav"' + (b.traverse ? ' checked' : '') + '> Let the named users/groups pass through the parent folders (adds <code>x</code> on parents)</label><br>' +
+      '<label><input type="checkbox" id="aclm-b-rec"' + (b.recursive ? ' checked' : '') + '> Apply to all sub-folders and files of each selected folder (recursive)</label><br>' +
+      '<label><input type="checkbox" id="aclm-b-bk"' + (b.backup ? ' checked' : '') + '> Create backup before applying</label></div>';
+
+    h += '<div class="aclm-actions">' +
+      '<button type="button" id="aclm-b-apply"><i class="fa fa-check"></i> Apply to ' + b.paths.length + ' folder' + (b.paths.length > 1 ? 's' : '') + '</button>' +
+      '<button type="button" id="aclm-b-rules"><i class="fa fa-save"></i> Save as rules</button>' +
+      '<button type="button" id="aclm-b-clear">Clear selection</button></div>';
+    $('#aclm-editor').html(h);
+  }
+
+  function bulkOps() {
+    const b = S.bulk;
+    const toEntry = (e) => {
+      const tag = e.type === 'owner' ? 'user' : e.type === 'owninggroup' ? 'group' : e.type;
+      return { tag, qualifier: e.type === 'user' || e.type === 'group' ? e.name : '', perms: e.perms };
+    };
+    const remove = [];
+    b.remove.forEach((r) => { remove.push({ tag: r.tag, qualifier: r.qualifier, default: false }, { tag: r.tag, qualifier: r.qualifier, default: true }); });
+    return b.paths.map((path) => ({
+      path, recursive: b.recursive, traverse: b.traverse, owner: b.owner, group: b.group,
+      access: b.entries.map(toEntry), default: b.entries.filter((e) => e.inherit).map(toEntry), remove,
+    }));
+  }
+
+  function bindBulk() {
+    const $ed = $('#aclm-editor');
+    const B = () => S.bulk;
+    $ed.on('click', '.aclm-b-unsel', function (ev) {
+      ev.preventDefault();
+      const p = $(this).data('path');
+      S.sel.delete(p);
+      $('#aclm-tree li').filter(function () { return $(this).data('path') === p; }).children('.ck').prop('checked', false);
+      updateSelBar();
+      if (!S.sel.size) { S.bulk = null; renderBulkEmpty(); }
+    });
+    $ed.on('change', '#aclm-b-owner', function () { B().owner = this.value; });
+    $ed.on('change', '#aclm-b-group', function () { B().group = this.value; });
+    $ed.on('change', '#aclm-b-type', function () {
+      const named = this.value === 'user' || this.value === 'group';
+      $('#aclm-b-name').attr('hidden', !named).html(this.value === 'group' ? nameOptions(groupList(), '') : nameOptions(userList(), ''));
+    });
+    $ed.on('change', '#aclm-b-rtype', function () { $('#aclm-b-rname').html(this.value === 'group' ? nameOptions(groupList(), '') : nameOptions(userList(), '')); });
+    $ed.on('click', '#aclm-b-add', () => {
+      const type = $('#aclm-b-type').val();
+      const named = type === 'user' || type === 'group';
+      const name = named ? $('#aclm-b-name').val() : '';
+      if (named && !name) return;
+      const e = { type, name, inherit: $('#aclm-b-i').prop('checked'),
+        perms: ($('#aclm-b-r').prop('checked') ? 'r' : '-') + ($('#aclm-b-w').prop('checked') ? 'w' : '-') + ($('#aclm-b-x').prop('checked') ? 'x' : '-') };
+      const i = B().entries.findIndex((x) => bulkEntryKey(x) === bulkEntryKey(e));
+      if (i >= 0) B().entries[i] = e; else B().entries.push(e);
+      if (named) B().remove = B().remove.filter((r) => !(r.tag === type && r.qualifier === name));
+      renderBulk();
+    });
+    $ed.on('change', '.aclm-b-bit', function () {
+      const e = B().entries[$(this).closest('tr').data('i')];
+      const p = e.perms.split('');
+      const bit = +$(this).data('bit');
+      p[bit] = this.checked ? 'rwx'[bit] : '-';
+      e.perms = p.join('');
+    });
+    $ed.on('change', '.aclm-b-inh', function () { B().entries[$(this).closest('tr').data('i')].inherit = this.checked; });
+    $ed.on('click', '.aclm-b-del', function (ev) { ev.preventDefault(); B().entries.splice($(this).closest('tr').data('i'), 1); renderBulk(); });
+    $ed.on('click', '#aclm-b-radd', () => {
+      const tag = $('#aclm-b-rtype').val(), qualifier = $('#aclm-b-rname').val();
+      if (!qualifier || B().remove.some((r) => r.tag === tag && r.qualifier === qualifier)) return;
+      B().remove.push({ tag, qualifier });
+      B().entries = B().entries.filter((e) => !(e.type === tag && e.name === qualifier));
+      renderBulk();
+    });
+    $ed.on('click', '.aclm-b-rdel', function (ev) { ev.preventDefault(); B().remove.splice($(this).data('i'), 1); renderBulk(); });
+    $ed.on('change', '#aclm-b-trav', function () { B().traverse = this.checked; });
+    $ed.on('change', '#aclm-b-rec', function () { B().recursive = this.checked; });
+    $ed.on('change', '#aclm-b-bk', function () { B().backup = this.checked; });
+    $ed.on('click', '#aclm-b-clear', () => { S.bulk = null; clearSel(); renderBulkEmpty(); });
+    $ed.on('click', '#aclm-b-apply', () => {
+      const b = B();
+      if (!b.entries.length && !b.remove.length && !b.owner && !b.group) { notify('Nothing to do', 'err'); return; }
+      confirmBox('Apply to ' + b.paths.length + ' folder(s)?', 'The listed changes are merged into ' + b.paths.length + ' folder(s)' +
+        (b.recursive ? ' including everything below them' : '') + '.').then((ok) => ok &&
+        api('apply_bulk', { ops: bulkOps(), backup: b.backup }).then((r) => { startJobWatch(r.job); notify('Job started'); }).catch(fail));
+    });
+    $ed.on('click', '#aclm-b-rules', () => {
+      const name = window.prompt('Rule name (the folder name is appended)', 'Bulk');
+      if (name === null) return;
+      api('rules_save_bulk', { name, ops: bulkOps() }).then((r) => notify(r.count + ' rule(s) saved')).catch(fail);
+    });
+  }
+
+  function renderBulkEmpty() { $('#aclm-editor').html('<p class="aclm-muted">Select a share or folder on the left.</p>'); }
+
   /* ------------------------------------------------------------- editor */
 
   function openPath(path, ruleOp) {
+    S.bulk = null;
     $('#aclm-path').val(path);
     $('#aclm-tree li').removeClass('sel').filter(function () { return $(this).data('path') === path; }).addClass('sel');
     $('#aclm-editor').html('<p><i class="fa fa-spinner fa-spin"></i> Loading…</p>');
@@ -104,13 +309,14 @@
       S.data = r.data;
       S.ruleId = null;
       S.edit = { access: clone(r.data.acl.access), default: clone(r.data.acl.default), owner: r.data.acl.owner, group: r.data.acl.group,
-        recursive: false, mode: 'replace', backup: S.cfg.BACKUP_BEFORE_RECURSIVE !== 'no', ruleName: '' };
+        recursive: false, mode: 'replace', backup: S.cfg.BACKUP_BEFORE_RECURSIVE !== 'no', traverse: true, ruleName: '' };
       if (ruleOp) {
         S.ruleId = ruleOp.id;
         const op = ruleOp.op;
         S.edit.mode = op.mode;
         S.edit.recursive = op.recursive;
         S.edit.ruleName = ruleOp.name;
+        S.edit.traverse = !!op.traverse;
         if (op.owner) S.edit.owner = op.owner;
         if (op.group) S.edit.group = op.group;
         if (op.mode === 'replace') {
@@ -235,6 +441,8 @@
     }
 
     h += '<div class="aclm-opts">' +
+      '<label title="A user needs execute (enter) permission on every parent folder to reach this folder"><input type="checkbox" id="aclm-trav"' + (e.traverse ? ' checked' : '') +
+      '> Let the named users/groups pass through the parent folders (adds <code>x</code> on parents &ndash; they can enter, but not list them)</label><br>' +
       '<label><input type="checkbox" id="aclm-rec"' + (e.recursive ? ' checked' : '') + '> Apply to all sub-folders and files (recursive)</label>' +
       '<div class="aclm-recopts"' + (e.recursive ? '' : ' hidden') + '>' +
       '<label>Mode <select id="aclm-mode">' +
@@ -259,7 +467,7 @@
 
   function readOpFromEditor() {
     const e = S.edit;
-    const op = { path: S.data.path, mode: e.recursive ? e.mode : 'replace', recursive: e.recursive,
+    const op = { path: S.data.path, mode: e.recursive ? e.mode : 'replace', recursive: e.recursive, traverse: e.traverse,
       access: e.access.filter((x) => x.tag !== 'mask'), default: e.default.filter((x) => x.tag !== 'mask'),
       owner: e.owner !== S.data.acl.owner ? e.owner : '', group: e.group !== S.data.acl.group ? e.group : '', remove: [] };
     if (op.mode === 'merge') {
@@ -351,6 +559,7 @@
     $ed.on('change', '#aclm-group', function () { S.edit.group = this.value; renderEditor(); });
     $ed.on('change', '#aclm-rec', function () { S.edit.recursive = this.checked; $('.aclm-recopts').attr('hidden', !this.checked); });
     $ed.on('change', '#aclm-mode', function () { S.edit.mode = this.value; });
+    $ed.on('change', '#aclm-trav', function () { S.edit.traverse = this.checked; });
     $ed.on('change', '#aclm-bk', function () { S.edit.backup = this.checked; });
     $ed.on('click', '#aclm-apply', apply);
     $ed.on('click', '#aclm-saverule', saveRule);
@@ -378,7 +587,8 @@
         let h = '<p><code>' + esc(c.id) + '</code></p><div class="aclm-checkruns">';
         c.runs.forEach((run, i) => {
           h += '<div><b>' + (i === 0 ? 'Via share' : 'On disk') + '</b> <code>' + esc(run.path) + '</code><ul class="aclm-checklist">' +
-            row(run.results, 'list', 'List contents') + row(run.results, 'enter', 'Enter folder') + row(run.results, 'write', 'Create files') + '</ul></div>';
+            row(run.results, 'list', 'List contents') + row(run.results, 'enter', 'Enter folder') + row(run.results, 'write', 'Create files') + '</ul>' +
+            (run.blocked_by ? '<p class="aclm-err"><i class="fa fa-ban"></i> Blocked by parent folder <code>' + esc(run.blocked_by) + '</code> &ndash; the user needs <b>Execute / Enter</b> there.</p>' : '') + '</div>';
         });
         h += '</div>';
         if (c.runs.length > 1 && c.runs.slice(1).some((run) => sig(run.results) !== sig(c.runs[0].results))) {
@@ -603,11 +813,15 @@
   $(function () {
     $('#aclm .aclm-tabs').on('click', 'button', function () { showTab($(this).data('tab')); });
     $('#aclm-tree').on('click', '.tg', function () { toggleNode($(this).closest('li')); });
-    $('#aclm-tree').on('click', '.nm', function () { openPath($(this).closest('li').data('path')); });
+    $('#aclm-tree').on('click', '.nm', function (ev) {
+      const $li = $(this).closest('li');
+      if (ev.ctrlKey || ev.metaKey) { setSel($li, !S.sel.has($li.data('path'))); S.lastCk = $li; updateSelBar(); return; }
+      openPath($li.data('path'));
+    });
     $('#aclm-pathform').on('submit', (ev) => { ev.preventDefault(); openPath($('#aclm-path').val().trim().replace(/\/+$/, '')); });
     $('#aclm').on('click', '.aclm-job-close', (ev) => { ev.preventDefault(); S.jobId = null; $('#aclm-job').attr('hidden', true); });
     $('#aclm-jobs').on('click', '.aclm-job-show', function (ev) { ev.preventDefault(); startJobWatch($(this).data('id')); });
-    bindEditor(); bindRules(); bindGroups(); bindBackups(); bindSettings();
+    bindEditor(); bindBulk(); bindTreeSelection(); bindRules(); bindGroups(); bindBackups(); bindSettings();
 
     api('init').then((r) => {
       S.users = r.users; S.groups = r.groups; S.cfg = r.cfg;

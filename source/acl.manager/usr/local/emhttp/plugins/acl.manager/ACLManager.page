@@ -28,6 +28,8 @@ Markdown="false"
           <input type="text" id="aclm-path" placeholder="/mnt/user/share/folder" spellcheck="false">
           <button type="submit">Open</button>
         </form>
+        <div id="aclm-selbar" class="aclm-selbar" hidden></div>
+        <p class="aclm-muted aclm-tiphint"><small>Tick folders to edit several at once (Shift = range, Ctrl-click = toggle).</small></p>
         <ul id="aclm-tree" class="aclm-tree"></ul>
       </div>
       <div class="aclm-right aclm-box" id="aclm-editor">

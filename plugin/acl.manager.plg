@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "acl.manager">
 <!ENTITY author    "marcelmueller8808-sudo">
-<!ENTITY version   "2026.11.28a">
-<!ENTITY md5       "52450f222c6a08a6b7e7b18f2b61b378">
+<!ENTITY version   "2026.11.28c">
+<!ENTITY md5       "f237b3005ab27a3519b18cdbf99199ab">
 <!ENTITY launch    "Settings/ACLManager">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/&author;/unraid-acl-manager/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
@@ -14,6 +14,12 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="6.12.0" icon="lock">
 
 <CHANGES>
+###2026.11.28c
+- Multi-select in the folder tree (checkboxes, Shift range, Ctrl-click, select all) and bulk editor: add/change/remove entries, owner/group on many folders at once
+- Bulk changes run as one job with one combined backup; can be saved as rules
+###2026.11.28b
+- Option to let named users/groups pass through parent folders (adds x on parents without reducing existing rights)
+- Access test shows which parent folder blocks access
 ###2026.11.28a
 - Access test now also checks directly on each disk/pool and warns when shfs (/mnt/user) ignores ACLs
 - Editor warns when a share is not exclusive (ACLs not enforced for SMB/NFS)

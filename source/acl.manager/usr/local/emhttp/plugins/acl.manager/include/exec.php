@@ -55,6 +55,18 @@ try {
       $r = aclm_run_steps($steps);
       reply(['result' => $r, 'data' => aclm_read($op['path'])]);
 
+    case 'apply_bulk':
+      $ops = aclm_bulk_ops($in['ops'] ?? null);
+      $steps = aclm_bulk_steps($ops);
+      if (!empty($in['backup'])) $steps = array_merge(aclm_backup_steps(array_column($ops, 'path'), true, $ops[0]['recursive']), $steps);
+      reply(['job' => aclm_job_start('Apply ACL to ' . count($ops) . ' folder(s)' . ($ops[0]['recursive'] ? ' (recursive)' : ''), $steps)]);
+
+    case 'rules_save_bulk':
+      $ops = aclm_bulk_ops($in['ops'] ?? null);
+      $name = trim((string)($in['name'] ?? '')) ?: 'Bulk';
+      foreach ($ops as $op) aclm_rule_save(['name' => $name . ' - ' . basename($op['path']), 'op' => $op, 'enabled' => true]);
+      reply(['rules' => aclm_rules(), 'count' => count($ops)]);
+
     case 'strip':
       $path = aclm_norm_path($in['path'] ?? '')['logical'];
       $rec = !empty($in['recursive']);

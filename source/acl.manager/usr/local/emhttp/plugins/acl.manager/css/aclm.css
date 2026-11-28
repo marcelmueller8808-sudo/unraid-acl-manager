@@ -75,3 +75,10 @@
 #aclm .aclm-toast.err { background: var(--aclm-err); }
 #aclm .aclm-checkruns { display: flex; flex-wrap: wrap; gap: 24px; }
 #aclm .aclm-warnbox { margin: 8px 0; }
+#aclm .aclm-tree .ck { margin: 0 4px 0 0; vertical-align: middle; }
+#aclm .aclm-tree .aclm-selall { font-size: .9em; opacity: .8; padding-left: 16px; }
+#aclm .aclm-tree .aclm-selall input { margin: 0 4px 0 0; }
+#aclm .aclm-selbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; margin-bottom: 8px; border-radius: 4px; border: 1px solid var(--aclm-accent); }
+#aclm .aclm-selbar button { margin: 0; }
+#aclm .aclm-tiphint { margin: 0 0 6px; }
+#aclm .aclm-bulkpaths ul { max-height: 200px; overflow: auto; margin: 4px 0; }

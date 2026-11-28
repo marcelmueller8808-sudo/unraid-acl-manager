@@ -23,7 +23,7 @@ const ACLM_USERROOT = '/mnt/user';
 const ACLM_GID_MIN  = 3000;
 const ACLM_NAME_RE  = '/^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}\$?$/';
 const ACLM_JOBID_RE = '/^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$/';
-const ACLM_ENV      = ['LC_ALL' => 'C', 'PATH' => '/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin'];
+const ACLM_ENV      = ['LC_ALL' => 'C', 'QUOTING_STYLE' => 'literal', 'PATH' => '/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin'];
 
 class AclmError extends Exception {}
 
@@ -326,6 +326,7 @@ function aclm_norm_op(array $in): array {
     'remove'    => [],
     'owner'     => trim((string)($in['owner'] ?? '')),
     'group'     => trim((string)($in['group'] ?? '')),
+    'traverse'  => filter_var($in['traverse'] ?? false, FILTER_VALIDATE_BOOLEAN),
   ];
   if ($op['owner'] !== '' && (!preg_match(ACLM_NAME_RE, $op['owner']) || !aclm_user_exists($op['owner'])))
     throw new AclmError("Unknown owner '{$op['owner']}'");
@@ -379,6 +380,67 @@ function aclm_op_steps(array $op): array {
     }
     array_push($a, '--', $t);
     $steps[] = ['label' => "setfacl " . ($op['recursive'] ? '(recursive) ' : '') . $t, 'cmd' => aclm_sh($a)];
+  }
+  if ($op['traverse']) $steps = array_merge($steps, aclm_traverse_steps($op));
+  return $steps;
+}
+
+/** Permissions a non-owner user gets from group entries (masked) or "other" - POSIX ACL algorithm. */
+function aclm_effective_without_named(array $acl, array $groups): string {
+  $mask = null; $other = '---'; $matched = [];
+  foreach ($acl['access'] as $x) {
+    if ($x['tag'] === 'mask') $mask = $x['perms'];
+    elseif ($x['tag'] === 'other') $other = $x['perms'];
+    elseif ($x['tag'] === 'group' && in_array($x['qualifier'] === '' ? $acl['group'] : $x['qualifier'], $groups, true)) $matched[] = $x['perms'];
+  }
+  if (!$matched) return $other;
+  $r = '---';
+  foreach ($matched as $p) for ($i = 0; $i < 3; $i++) if ($p[$i] !== '-' && ($mask === null || $mask[$i] !== '-')) $r[$i] = 'rwx'[$i];
+  return $r;
+}
+
+/** Parent directories of a path below /mnt/<branch-or-user>/<share>, share root first. */
+function aclm_ancestors(string $p): array {
+  $parts = explode('/', trim($p, '/'));            // mnt, <branch>, <share>, ...
+  $out = [];
+  for ($i = 3; $i < count($parts); $i++) $out[] = '/' . implode('/', array_slice($parts, 0, $i));
+  return $out;
+}
+
+/**
+ * To reach a folder, a user needs "x" (search) permission on every parent folder.
+ * Give each named user/group of the operation "x" on all parents (share root included),
+ * keeping their existing r/w bits there. Without r they can pass through but not list.
+ */
+function aclm_traverse_steps(array $op): array {
+  $named = array_filter($op['access'], fn($e) => $e['qualifier'] !== '' && $e['perms'] !== '---');
+  if (!$named) return [];
+  $steps = [];
+  $memberOf = [];
+  foreach ($named as $e) if ($e['tag'] === 'user') {
+    [, $g] = aclm_run(aclm_sh(['id', '-Gn', '--', $e['qualifier']]));
+    $memberOf[$e['qualifier']] = preg_split('/\s+/', trim($g));
+  }
+  foreach (aclm_resolve(aclm_norm_path($op['path'])) as $t) {
+    foreach (aclm_ancestors($t) as $dir) {
+      if (is_link($dir) || !is_dir($dir)) continue;
+      $acl = aclm_getfacl($dir);
+      $spec = [];
+      foreach ($named as $e) {
+        if ($e['tag'] === 'user' && $e['qualifier'] === $acl['owner']) continue; // owner entry applies, not touched
+        $cur = null;
+        foreach ($acl['access'] as $x) if ($x['tag'] === $e['tag'] && $x['qualifier'] === $e['qualifier']) $cur = $x['perms'];
+        if ($cur === null && $e['tag'] === 'user') {
+          // A new named-user entry overrides what the user had via groups/other, so start from that.
+          $cur = aclm_effective_without_named($acl, $memberOf[$e['qualifier']] ?? []);
+          if ($cur[2] === 'x') continue; // can already pass through
+        }
+        if ($cur !== null && $cur[2] === 'x') continue;
+        $spec[] = $e['tag'][0] . ':' . $e['qualifier'] . ':' . ($cur === null ? '--x' : substr($cur, 0, 2) . 'x');
+      }
+      if ($spec) $steps[] = ['label' => 'allow passing through ' . $dir . ' (' . implode(',', $spec) . ')',
+        'cmd' => aclm_sh(['setfacl', '-m', implode(',', $spec), '--', $dir])];
+    }
   }
   return $steps;
 }
@@ -475,10 +537,22 @@ function aclm_backups(): array {
   return $out;
 }
 
-function aclm_backup_steps(string $path, bool $auto): array {
-  $n = aclm_norm_path($path);
-  $targets = aclm_resolve($n);
-  if (!$targets) throw new AclmError("{$n['logical']} was not found on any array disk or pool");
+/**
+ * Backup ACLs of one or more logical paths into a single file.
+ * $recursive = false only saves the folders themselves (used for non-recursive bulk changes).
+ */
+function aclm_backup_steps($paths, bool $auto, bool $recursive = true): array {
+  $paths = (array)$paths;
+  $targets = [];
+  $first = null;
+  foreach ($paths as $path) {
+    $n = aclm_norm_path($path);
+    $first = $first ?? $n;
+    $t = aclm_resolve($n);
+    if (!$t) throw new AclmError("{$n['logical']} was not found on any array disk or pool");
+    $targets = array_merge($targets, $t);
+  }
+  if (!$targets) throw new AclmError('Nothing to back up');
   $dir = aclm_backup_dir();
   if ($auto) {
     // rotate automatic backups
@@ -486,11 +560,43 @@ function aclm_backup_steps(string $path, bool $auto): array {
     $autos = array_values(array_filter(aclm_backups(), fn($b) => $b['auto']));
     foreach (array_slice($autos, $keep - 1) as $old) @unlink("$dir/{$old['file']}");
   }
-  $label = preg_replace('/[^A-Za-z0-9._-]+/', '_', $n['share'] . ($n['rel'] !== '' ? '_' . $n['rel'] : ''));
+  $label = $first['share'] . ($first['rel'] !== '' ? '_' . $first['rel'] : '');
+  if (count($paths) > 1) $label = $first['share'] . '_' . count($paths) . '-folders';
+  $label = preg_replace('/[^A-Za-z0-9._-]+/', '_', $label);
   $file = "$dir/" . ($auto ? 'auto-' : '') . substr($label, 0, 80) . '-' . date('Ymd-His') . '.facl.gz';
-  $cmd = aclm_sh(array_merge(['getfacl', '-R', '-p', '-P', '--'], $targets)) . ' | gzip -c > ' . escapeshellarg("$file.tmp")
+  $cmd = aclm_sh(array_merge(['getfacl'], $recursive ? ['-R'] : [], ['-p', '-P', '--'], $targets)) . ' | gzip -c > ' . escapeshellarg("$file.tmp")
     . '; rc=$?; mv -f ' . escapeshellarg("$file.tmp") . ' ' . escapeshellarg($file) . '; exit $rc';
-  return [['label' => 'backup ' . $n['logical'] . ' -> ' . $file, 'cmd' => $cmd]];
+  $what = count($paths) > 1 ? count($paths) . ' folders' : $first['logical'];
+  return [['label' => "backup $what -> $file", 'cmd' => $cmd]];
+}
+
+/** Normalize a list of operations for several folders (always merge mode). */
+function aclm_bulk_ops($list): array {
+  if (!is_array($list) || !$list) throw new AclmError('No folders selected');
+  if (count($list) > 1000) throw new AclmError('Too many folders selected (max. 1000)');
+  $ops = [];
+  $seen = [];
+  foreach ($list as $o) {
+    if (!is_array($o)) throw new AclmError('Invalid operation');
+    $o['mode'] = 'merge';
+    $op = aclm_norm_op($o);
+    if (isset($seen[$op['path']])) continue;
+    $seen[$op['path']] = true;
+    $ops[] = $op;
+  }
+  return $ops;
+}
+
+/** Steps for several operations; identical commands (e.g. on shared parents) run only once. */
+function aclm_bulk_steps(array $ops): array {
+  $steps = [];
+  $cmds = [];
+  foreach ($ops as $op) foreach (aclm_op_steps($op) as $s) {
+    if (isset($cmds[$s['cmd']])) continue;
+    $cmds[$s['cmd']] = true;
+    $steps[] = $s;
+  }
+  return $steps;
 }
 
 function aclm_restore_steps(string $file): array {
@@ -607,7 +713,7 @@ function aclm_check_access(string $path, string $user): array {
   foreach ($paths as $p) {
     $tests = [
       'list'  => array_merge($as, ['sh', '-c', 'ls -1 -- "$1" >/dev/null', 'sh', $p]),
-      'enter' => array_merge($as, ['sh', '-c', 'cd -- "$1"', 'sh', $p]),
+      'enter' => array_merge($as, ['sh', '-c', '[ -d "$1" ] && [ -x "$1" ] || { echo "no access"; exit 1; }', 'sh', $p]),
       'write' => array_merge($as, ['sh', '-c', 'f="$1/.aclm-test.$$" && : > "$f" && rm -f -- "$f"', 'sh', $p]),
     ];
     $res = [];
@@ -615,7 +721,14 @@ function aclm_check_access(string $path, string $user): array {
       [$rc, $out] = aclm_run(aclm_sh($argv));
       $res[$k] = ['ok' => $rc === 0, 'msg' => $rc === 0 ? '' : $out];
     }
-    $runs[] = ['path' => $p, 'results' => $res];
+    $blocked = null;
+    if (!$res['enter']['ok']) {
+      foreach (aclm_ancestors($p) as $dir) {
+        [$rc] = aclm_run(aclm_sh(array_merge($as, ['test', '-x', $dir])));
+        if ($rc !== 0) { $blocked = $dir; break; }
+      }
+    }
+    $runs[] = ['path' => $p, 'results' => $res, 'blocked_by' => $blocked];
   }
   [, $id] = aclm_run(aclm_sh(['id', '--', $user]));
   return ['path' => $n['logical'], 'user' => $user, 'id' => $id, 'runs' => $runs, 'exclusive' => aclm_share_exclusive($n['share'])];
